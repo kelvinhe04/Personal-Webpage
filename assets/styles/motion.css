@@ -919,6 +919,15 @@ body.light-mode .project-featured .project-award {
     will-change: transform, opacity;
 }
 
+/* Firefox keeps a layer of its own for every card of the pile that way (a
+   dozen of them, each the size of a phone's screen, with a blurred shadow
+   under it) and the cuts hitched on it: it moves them just as well without. */
+@supports (-moz-appearance: none) {
+    #certificates.deck .certificate-card {
+        will-change: auto;
+    }
+}
+
 #certificates.deck .hs-ui {
     display: flex;
     justify-content: center;
