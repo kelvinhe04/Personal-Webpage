@@ -20,6 +20,8 @@
 //   moments    photos the pointer knocks about, picks up and throws
 //   sound      the katana's sounds, with a switch in the navbar
 //   videos     live projects play a recording inside their thumbnail
+//   cv         the CV button: the sword cuts the CV out of it, and the sheet
+//              flies to the browser's downloads as the file is handed over
 //   blade.js   the 3D katana and scabbard that travel behind all of it
 // ==========================================================================
 (() => {
@@ -2640,29 +2642,44 @@
         $$("#hero, #projects").forEach((sec) => io.observe(sec));
     }
 
-    // ---- sparks: a burst of them from a point on the screen ----------------
-    function burst(x, y, count = 16) {
-        const host = make("div", "cv-sparks");
-        host.setAttribute("aria-hidden", "true");
-        host.style.left = `${x}px`;
-        host.style.top = `${y}px`;
-        for (let i = 0; i < count; i++) {
-            const s = make("i");
-            const a = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-            const d = 60 + Math.random() * 90;
-            s.style.setProperty("--dx", `${(Math.cos(a) * d).toFixed(0)}px`);
-            s.style.setProperty("--dy", `${(Math.sin(a) * d * 0.7).toFixed(0)}px`);
-            s.style.setProperty("--r", `${(a * 57.3).toFixed(0)}deg`);
-            s.style.animationDelay = `${(Math.random() * 90).toFixed(0)}ms`;
-            host.append(s);
+    // ---- CV: the sword sends it ---------------------------------------------
+    // A press puts the CV out of the button as a sheet of paper. The sword
+    // comes up from below the screen and cuts through it, and the sheet goes
+    // on along the line of the cut, its trail behind it, to the top right
+    // corner: out under the browser's own downloads button, where a flash
+    // takes it. The file is handed over in that same moment, so what the
+    // browser shows is the last beat of the movement. (A click with a key
+    // held keeps the plain link; so does reduced motion, with no flight.)
+    //
+    // Where it leaves the screen: how far in from the right edge Chrome,
+    // Edge and Firefox keep their downloads button, in CSS px.
+    const CV_EXIT = 67;
+    // the sheet's way to the corner: quick off the blade, still going as it
+    // leaves the screen
+    const CV_EASE = [0.25, 0.7, 0.55, 0.95];
+    // the moment (0..1 of its time) an easing has come `p` of the way
+    const timeAt = ([x1, y1, x2, y2], p) => {
+        const at = (a, b, s) => 3 * a * s * (1 - s) * (1 - s) + 3 * b * s * s * (1 - s) + s * s * s;
+        let lo = 0;
+        let hi = 1;
+        for (let i = 0; i < 30; i++) {
+            const mid = (lo + hi) / 2;
+            if (at(y1, y2, mid) < p) lo = mid;
+            else hi = mid;
         }
-        document.body.append(host);
-        setTimeout(() => host.remove(), 1100);
-    }
+        return at(x1, x2, hi);
+    };
+    const SHEET =
+        '<svg viewBox="0 0 40 52" width="40" height="52">' +
+        '<path class="pg" d="M4 .5h23.5L39.5 12.5V48a3.5 3.5 0 0 1-3.5 3.5H4A3.5 3.5 0 0 1 .5 48V4A3.5 3.5 0 0 1 4 .5z"/>' +
+        '<path class="fold" d="M27.5 .5V9a3.5 3.5 0 0 0 3.5 3.5h8.5z"/>' +
+        '<text class="tx" x="6.5" y="14">CV</text>' +
+        '<rect class="ln" x="6.5" y="21" width="27" height="2.4" rx="1.2"/>' +
+        '<rect class="ln" x="6.5" y="27" width="21" height="2.4" rx="1.2"/>' +
+        '<rect class="ln" x="6.5" y="33" width="25" height="2.4" rx="1.2"/>' +
+        '<rect class="ln" x="6.5" y="39" width="15" height="2.4" rx="1.2"/>' +
+        "</svg>";
 
-    // ---- CV: the button answers the click --------------------------------
-    // The link still downloads the file on its own; this is only feedback:
-    // a cut of light, sparks, the label confirming, and the sword's flourish.
     function initCV() {
         const btn = $(".btn-cv");
         const icon = btn && $("i", btn);
@@ -2672,33 +2689,254 @@
             en: ["Downloading…", "CV downloaded"],
             es: ["Descargando…", "CV descargado"],
         };
+        const iconWas = icon.className;
         let busy = false;
 
-        btn.addEventListener("click", () => {
-            if (busy) return;
-            busy = true;
-            const iconWas = icon.className;
-            btn.style.minWidth = `${btn.offsetWidth}px`;
-            btn.classList.add("is-loading");
-            label.textContent = TEXT[lang()][0];
-            if (!reduced) {
-                const r = btn.getBoundingClientRect();
-                burst(r.left + r.width / 2, r.top + r.height / 2);
-                window.dispatchEvent(new Event("blade:slash"));
+        // The words that take the place of "Download CV" are longer, and the
+        // button grows with them - unless that would put it on a row of its
+        // own: on a phone it shares one with Contact, edge to edge, and in a
+        // narrow window the three can just fit. There it keeps the width it
+        // had and the words take some of its padding. (Layout sizes, not
+        // the ones on screen: the hero is scaled as the page scrolls.)
+        const say = (state) => {
+            const top = btn.offsetTop;
+            const width = parseFloat(getComputedStyle(btn).width);
+            btn.classList.toggle("is-loading", state === 0);
+            btn.classList.toggle("is-done", state === 1);
+            icon.className = state === 1 ? "fas fa-check" : iconWas;
+            label.textContent =
+                state === null ? label.getAttribute(`data-${lang()}`) || label.textContent : TEXT[lang()][state];
+            if (state !== null && btn.offsetTop !== top) btn.style.maxWidth = `${Math.floor(width)}px`;
+        };
+        const reset = () => {
+            btn.style.maxWidth = "";
+            say(null);
+            btn.style.removeProperty("--cv-fill");
+            busy = false;
+        };
+        // the sheet, its trail, the cut and the flash at the corner
+        const build = () => {
+            const layer = make("div", "cv-flight");
+            const streak = make("i", "cv-streak");
+            const slash = make("i", "cv-slash");
+            const sheet = make("div", "cv-sheet");
+            const paper = make("div", "cv-paper", SHEET);
+            const glint = make("i", "cv-glint");
+            sheet.append(glint, paper);
+            layer.append(streak, slash);
+            const port = make("div", "cv-port", "<i></i><i></i><i></i>");
+            [layer, sheet, port].forEach((el) => el.setAttribute("aria-hidden", "true"));
+            return { layer, streak, slash, sheet, paper, glint, port };
+        };
+        // The first time a browser draws these it stops for some 100 ms
+        // (measured on a fresh start: the same whether or not the sword is
+        // there, and gone on every page after it) - which fell right on the
+        // sword coming out of its scabbard. So they are drawn once, all but
+        // invisible, after the page has loaded, at a moment when nothing is
+        // being moved: not the pointer (the cursor would stop with it), not
+        // the page.
+        if (!reduced) {
+            const whenFree = window.requestIdleCallback || ((fn) => setTimeout(fn, 200));
+            let stirred = 0;
+            const stir = () => (stirred = performance.now());
+            const STIRS = ["pointermove", "pointerdown", "wheel", "scroll", "touchstart", "keydown"];
+            STIRS.forEach((type) => window.addEventListener(type, stir, { passive: true }));
+            const warm = () => {
+                if (performance.now() - stirred < 700) {
+                    setTimeout(() => whenFree(warm, { timeout: 2000 }), 400);
+                    return;
+                }
+                STIRS.forEach((type) => window.removeEventListener(type, stir));
+                const parts = build();
+                const { layer, streak, slash, sheet, port } = parts;
+                [layer, sheet, port].forEach((el) => el.classList.add("cv-warm"));
+                streak.style.cssText = slash.style.cssText = "left: 160px; top: 160px; width: 240px";
+                port.style.left = "160px";
+                document.body.append(layer, sheet, port);
+                // each of them on a layer of its own, as they will be (the
+                // three that hold them stay at .cv-warm's opacity)
+                sheet.animate([{ transform: "translate(160px, 160px)" }, { transform: "translate(161px, 160px)" }], 200);
+                [parts.paper, parts.glint, streak, slash, ...port.children].forEach((el) =>
+                    el.animate([{ opacity: 1, transform: "scale(1)" }, { opacity: 1, transform: "scale(1.01)" }], 200),
+                );
+                setTimeout(() => [layer, sheet, port].forEach((el) => el.remove()), 260);
+            };
+            const later = () => setTimeout(() => whenFree(warm, { timeout: 3000 }), 2500);
+            if (document.readyState === "complete") later();
+            else window.addEventListener("load", later, { once: true });
+        }
+        // the file itself, the way the link would have fetched it
+        const save = (href) => {
+            const a = make("a");
+            a.href = href;
+            a.setAttribute("download", "");
+            a.hidden = true;
+            document.body.append(a);
+            a.click();
+            a.remove();
+        };
+
+        btn.addEventListener("click", (e) => {
+            if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            if (busy) {
+                // the one already on its way is the download
+                e.preventDefault();
+                return;
             }
+            busy = true;
+            if (reduced) {
+                say(1);
+                setTimeout(reset, 2400);
+                return;
+            }
+            e.preventDefault();
+            const href = btn.href;
+            const r = btn.getBoundingClientRect();
+            const w = window.innerWidth;
+            // where the sheet waits for the blade, where it leaves the screen,
+            // and where it goes on to, out of sight
+            const from = [r.left + r.width / 2, r.top - 30];
+            const exit = [w - Math.min(CV_EXIT, w * 0.12), 0];
+            const plan = { phase: "cv", from, to: exit, slow: slowCut, at: null, angle: 0 };
+            if (root.classList.contains("has-blade")) {
+                window.dispatchEvent(new CustomEvent("blade:cut", { detail: plan }));
+            }
+            const out = Math.hypot(exit[0] - from[0], exit[1] - from[1]);
+            const dist = out + 46;
+            const to = [from[0] + ((exit[0] - from[0]) * dist) / out, from[1] + ((exit[1] - from[1]) * dist) / out];
+            const heading = (Math.atan2(exit[1] - from[1], exit[0] - from[0]) * 180) / Math.PI;
+            // the edge is on the sheet (without a sword, a moment after it is out)
+            const hit = plan.at === null ? 560 * slowCut : plan.at;
+            const cutAngle = plan.at === null ? heading - 62 : plan.angle;
+            const rise = Math.min(340 * slowCut, Math.max(160, hit - 120));
+            const fly = 440 * slowCut;
+            // when the sheet is at the top of the screen: the hand-over
+            const edge = hit + fly * timeAt(CV_EASE, out / dist);
+            const ease = `cubic-bezier(${CV_EASE.join(", ")})`;
+
+            const { layer, streak, slash, sheet, paper, glint, port } = build();
+            port.style.left = `${exit[0].toFixed(1)}px`;
+            streak.style.left = slash.style.left = `${from[0].toFixed(1)}px`;
+            streak.style.top = slash.style.top = `${from[1].toFixed(1)}px`;
+            streak.style.width = `${dist.toFixed(1)}px`;
+            document.body.append(layer, sheet, port);
+
+            const at = (x, y) => `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+            const turn = `rotate(${heading.toFixed(2)}deg)`;
+            const run = (el, frames, opts) => el.animate(frames, { fill: "forwards", ...opts });
+            // out of the button
+            run(sheet, [{ transform: at(from[0], r.top + r.height / 2) }, { transform: at(from[0], from[1]) }], {
+                duration: rise,
+                easing: "cubic-bezier(0.2, 0.9, 0.3, 1)",
+            });
+            run(
+                paper,
+                [
+                    { opacity: 0, transform: "scale(0.3) rotate(14deg)" },
+                    { opacity: 1, offset: 0.35 },
+                    { opacity: 1, transform: "scale(1) rotate(-7deg)" },
+                ],
+                { duration: rise, easing: "cubic-bezier(0.25, 1.45, 0.45, 1)" },
+            );
+            // waiting for the blade, a little higher with every moment
+            if (hit - rise > 60) {
+                run(sheet, [{ transform: at(from[0], from[1]) }, { transform: at(from[0], from[1] - 6) }], {
+                    delay: rise,
+                    duration: hit - rise,
+                    easing: "ease-in-out",
+                });
+            }
+            // the cut: a line of light along the edge, and the sheet lights up
+            run(
+                slash,
+                [
+                    { opacity: 0, transform: `rotate(${cutAngle.toFixed(2)}deg) scaleX(0.15)` },
+                    { opacity: 1, transform: `rotate(${cutAngle.toFixed(2)}deg) scaleX(1)`, offset: 0.25 },
+                    { opacity: 0, transform: `rotate(${cutAngle.toFixed(2)}deg) scaleX(1.1)` },
+                ],
+                { delay: hit - 20, duration: 360, easing: "ease-out" },
+            );
+            run(glint, [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 0 }], {
+                delay: hit - 20,
+                duration: 420,
+                easing: "ease-out",
+            });
+            // and off along the line of the cut, its trail behind it
+            const lift = hit - rise > 60 ? 6 : 0;
+            run(sheet, [{ transform: at(from[0], from[1] - lift) }, { transform: at(to[0], to[1]) }], {
+                delay: hit,
+                duration: fly,
+                easing: ease,
+            });
+            run(paper, [{ transform: "scale(1) rotate(-7deg)" }, { transform: "scale(0.42) rotate(18deg)" }], {
+                delay: hit,
+                duration: fly,
+                easing: ease,
+            });
+            // It is cut under the sword, and leaves over the navbar: it
+            // changes layer as it gets there, long after the sword has gone.
+            const bar = $("#themeToggle");
+            const over = (bar ? bar.getBoundingClientRect().bottom : 60) + 14;
+            if (from[1] > over) {
+                run(sheet, [{ zIndex: 790 }, { zIndex: 1300 }], {
+                    delay: hit + fly * timeAt(CV_EASE, (from[1] - over) / (from[1] - to[1])),
+                    duration: 1,
+                });
+            }
+            run(streak, [{ transform: `${turn} scaleX(0)` }, { transform: `${turn} scaleX(1)` }], {
+                delay: hit,
+                duration: fly,
+                easing: ease,
+            });
+            run(
+                streak,
+                [
+                    { opacity: 1, transform: `${turn} translateX(0px) scaleX(1)` },
+                    { opacity: 0, transform: `${turn} translateX(${dist.toFixed(1)}px) scaleX(0)` },
+                ],
+                { delay: edge - 60, duration: 340, easing: "cubic-bezier(0.45, 0, 0.7, 0.4)" },
+            );
+            // Taken in at the top of the screen: a flash, light running off
+            // along the edge both ways, and a ring.
+            const [glow, flare, ring] = port.children;
+            const flash = { delay: edge - 15, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" };
+            run(
+                glow,
+                [
+                    { opacity: 0, transform: "scale(0.3)" },
+                    { opacity: 1, transform: "scale(1)", offset: 0.16 },
+                    { opacity: 0, transform: "scale(1.2)" },
+                ],
+                { ...flash, duration: 680 },
+            );
+            run(
+                flare,
+                [
+                    { opacity: 1, transform: "scaleX(0.05)" },
+                    { opacity: 1, transform: "scaleX(0.7)", offset: 0.3 },
+                    { opacity: 0, transform: "scaleX(1)" },
+                ],
+                { ...flash, duration: 620 },
+            );
+            run(ring, [{ opacity: 1, transform: "scale(0.2)" }, { opacity: 0, transform: "scale(2.2)" }], {
+                ...flash,
+                duration: 700,
+            });
+
+            say(0);
+            btn.style.setProperty("--cv-fill", `${Math.round(edge)}ms`);
+            // the steel through the sheet (the recording peaks 0.14 s in)
+            playSfx("slash", 0.7, Math.max(0, hit / 1000 - 0.14));
             setTimeout(() => {
-                btn.classList.remove("is-loading");
-                btn.classList.add("is-done");
-                icon.className = "fas fa-check";
-                label.textContent = TEXT[lang()][1];
-            }, 1150);
+                save(href);
+                say(1);
+            }, edge);
             setTimeout(() => {
-                btn.classList.remove("is-done");
-                icon.className = iconWas;
-                label.textContent = label.getAttribute(`data-${lang()}`) || label.textContent;
-                btn.style.minWidth = "";
-                busy = false;
-            }, 3600);
+                layer.remove();
+                sheet.remove();
+            }, edge + 500);
+            setTimeout(() => port.remove(), edge + 900);
+            setTimeout(reset, edge + 2600);
         });
     }
 

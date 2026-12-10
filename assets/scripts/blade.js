@@ -18,6 +18,8 @@
 //              of the screen, and the new theme opens from the line it
 //              leaves ("blade:cut", motion.js)
 //   pile       it cuts the certificates the same way, one stroke a card
+//   cv         and the CV out of its button: one stroke up, through the sheet
+//              the button puts out, off towards the browser's downloads
 //   sound      the blade sliding in the scabbard, the ring as it comes out
 //              and the click as it goes home ("blade:sfx" and "blade:scrape"
 //              events, played by motion.js)
@@ -1190,7 +1192,6 @@ export async function initBlade() {
     let ignite = 0;
     let lightMode = false;
     let slow = 0;
-    let flourish = 1;
     let lastScroll = window.scrollY;
     let sway = 0;
     let sheathed = true;
@@ -1465,12 +1466,18 @@ export async function initBlade() {
     // of certificates brings the canvas in front the same way, with a class.
     const front = (on) => canvas.classList.toggle("is-front", on);
 
-    function pathPose(along, phi, dir, out) {
+    // The line a stroke runs along, in the world: through `o`, along `d`
+    // (half the screen's diagonal long, pointing to where a stroke down
+    // starts). The theme switch and the pile cut along the diagonal of the
+    // screen itself; the CV, from the button up to the top right corner.
+    const diagonal = () => ({ o: new THREE.Vector3(0, 0, 0), d: new THREE.Vector3(halfW, halfH, 0) });
+
+    function pathPose(along, phi, dir, out, line) {
         const k = (0.8 - along) * dir;
-        out.p.set(k * halfW, k * halfH, 0);
+        out.p.copy(line.o).addScaledVector(line.d, k);
         // Turned over, so the edge leads the swing (and so the blade points
         // at minus the angle it is given).
-        eul.set(Math.PI, 0, -(Math.atan2(halfH, halfW) + phi + (dir < 0 ? Math.PI : 0)));
+        eul.set(Math.PI, 0, -(Math.atan2(line.d.y, line.d.x) + phi + (dir < 0 ? Math.PI : 0)));
         out.q.setFromEuler(eul);
         out.s = (narrow ? CUT_SCALE_NARROW : CUT_SCALE) * unit;
         return out;
@@ -1535,10 +1542,10 @@ export async function initBlade() {
 
     // Leaves for a stroke, from wherever it is drawn now. `clear` is the part
     // of the screen ([left, top, right, bottom]) it has to be raised clear
-    // of. Returns how long until it is there.
-    function windUp(kind, clear, slow) {
+    // of; `dir` -1 strikes up its line instead of down. Returns how long
+    // until it is raised.
+    function windUp(kind, clear, slow, line = diagonal(), dir = 1) {
         release();
-        flourish = 1;
         // a sword that was left somewhere gives its place up
         kBody.parked = false;
         const sheathed =
@@ -1547,15 +1554,16 @@ export async function initBlade() {
         const out = sheathed ? (BLADE.length - slidNow + 0.15) / 0.8 : 0;
         const d0 = sheathed ? Math.max(0, lineD) : 0;
         let a0 = 0;
-        while (a0 > -3 && touches(pathPose(a0, PHI_UP, 1, poseA), clear[0], clear[1], clear[2], clear[3])) a0 -= 0.05;
+        while (a0 > -3 && touches(pathPose(a0, PHI_UP, dir, poseA, line), clear[0], clear[1], clear[2], clear[3])) a0 -= 0.05;
         a0 -= 0.05;
-        // it comes back in from out of sight for the theme switch, and
-        // from beside the pile for a certificate
-        const flying = kind === "theme" ? 0.3 : 0;
+        // it comes back in from out of sight for the theme switch and the
+        // CV, and from beside the pile for a certificate
+        const flying = kind === "deck" ? 0 : 0.3;
         cut = {
             kind,
             slow,
-            dir: 1,
+            dir,
+            line,
             a0,
             flying,
             run: runUp(a0, flying),
@@ -1566,7 +1574,7 @@ export async function initBlade() {
             out,
             d0,
             drawMs: sheathed ? (80 + 24 * (out - d0)) * slow : 0,
-            windMs: (kind === "deck" ? 170 : 280) * slow,
+            windMs: (kind === "theme" ? 280 : kind === "cv" ? 150 : 170) * slow,
             ms: strikeMs(a0, flying) * slow,
             outMs: 0,
             gone: [0, FOLLOW, 0],
@@ -1606,7 +1614,7 @@ export async function initBlade() {
         const d = drawnAt(c, t);
         const base = d < 0 ? c.from : drawnBack(home, d, poseA);
         const up = smooth(clamp((t - c.drawMs * 0.72) / c.windMs, 0, 1));
-        return mixPose(out, base, pathPose(c.a0, PHI_UP, c.dir, poseC), up);
+        return mixPose(out, base, pathPose(c.a0, PHI_UP, c.dir, poseC, c.line), up);
     }
 
     function strike(now, wait) {
@@ -1619,7 +1627,8 @@ export async function initBlade() {
             c.first = c.ms;
             c.cross = c.ms * c.run;
         }
-        if (c.kind === "deck") front(true);
+        // (it is out of sight as this happens: nobody sees it change layer)
+        if (c.kind !== "theme") front(true);
     }
 
     // the same stroke, the other way: it starts from where the last one took it
@@ -1635,19 +1644,22 @@ export async function initBlade() {
         c.prev = 0;
     }
 
+    // `at` ms into the stroke itself
+    function strikePose(c, at, out) {
+        const along = c.a0 + (REACH - c.a0) * travel(clamp(at / c.ms, 0, 1), c.flying);
+        const fall = Math.pow(clamp(along / REACH, 0, 1), 1 / 1.4);
+        return pathPose(along, PHI_UP + smooth(fall) * (Math.PI - PHI_UP), c.dir, out, c.line);
+    }
+
     function onPath(c, at, out) {
-        if (c.phase === "strike") {
-            const along = c.a0 + (REACH - c.a0) * travel(clamp(at / c.ms, 0, 1), c.flying);
-            const fall = Math.pow(clamp(along / REACH, 0, 1), 1 / 1.4);
-            return pathPose(along, PHI_UP + smooth(fall) * (Math.PI - PHI_UP), c.dir, out);
-        }
+        if (c.phase === "strike") return strikePose(c, at, out);
         const u = clamp(at / c.outMs, 0, 1);
         // it slows, turns on past the line, and is raised for the stroke back
         if (c.phase === "follow") {
             const gone = lerp(c.gone[0], c.gone[1], 1 - (1 - u) * (1 - u));
-            return pathPose(REACH + gone, Math.PI + lerp(c.gone[2], PHI_UP, smooth(u)), c.dir, out);
+            return pathPose(REACH + gone, Math.PI + lerp(c.gone[2], PHI_UP, smooth(u)), c.dir, out, c.line);
         }
-        return pathPose(REACH + BEYOND * (1 - Math.pow(1 - u, 1.5)), Math.PI + 0.4 * u, c.dir, out);
+        return pathPose(REACH + BEYOND * (1 - Math.pow(1 - u, 1.5)), Math.PI + 0.4 * u, c.dir, out, c.line);
     }
 
     // It is not to leave after all: from `gone` past the end of its stroke
@@ -1686,7 +1698,7 @@ export async function initBlade() {
             c.flyMs = 0;
             c.slideMs = (430 + 22 * far * home.s) * c.slow;
         } else {
-            const corner = new THREE.Vector3(-halfW, -halfH, 0).normalize().multiplyScalar(c.dir);
+            const corner = c.line.d.clone().normalize().multiplyScalar(-c.dir);
             drawnBack(home, need, poseA);
             let k = 0;
             do {
@@ -1710,7 +1722,7 @@ export async function initBlade() {
             windAt(c, t, shown);
             if (t <= c.drawMs * 0.72) lineD = drawnAt(c, t);
             if (t >= c.drawMs * 0.72 + c.windMs) {
-                if (c.kind === "deck") strike(now, 0);
+                if (c.kind !== "theme") strike(now, 0);
                 else if (c.go) {
                     c.until = now + c.go.total;
                     strike(now, c.go.hold);
@@ -1720,7 +1732,7 @@ export async function initBlade() {
                 }
             }
         } else if (c.phase === "hold") {
-            pathPose(c.a0, PHI_UP, c.dir, shown);
+            pathPose(c.a0, PHI_UP, c.dir, shown, c.line);
             // the page never said go
             if (t > 3000) {
                 c.swapped = true;
@@ -1778,7 +1790,8 @@ export async function initBlade() {
                         c.swapped = true;
                         applyTheme();
                     } else {
-                        c.until = now + 90 * c.slow;
+                        // (after the CV it lets the sheet land first)
+                        c.until = now + (c.kind === "cv" ? 260 : 90) * c.slow;
                     }
                 }
             }
@@ -1846,6 +1859,42 @@ export async function initBlade() {
         return c.outMs - (now - c.t) + round(c.gone[1]);
     }
 
+    // The CV (motion.js): one stroke up through the sheet the button has put
+    // out (`from`, a point on the screen) and on towards `to`, the corner
+    // the browser keeps its downloads in, where it leaves. Answers when its
+    // edge goes through the sheet, and at what angle on the screen - or null
+    // while another stroke is under way.
+    function cvStroke(from, to, slow) {
+        if (cut) return null;
+        const world = (x, y) => new THREE.Vector3(((x / vw) * 2 - 1) * halfW, -((y / vh) * 2 - 1) * halfH, 0);
+        const o = world(from[0], from[1]);
+        const d = world(to[0], to[1]).sub(o).normalize().multiplyScalar(Math.hypot(halfW, halfH));
+        const lead = windUp("cv", [0, 0, vw, ch], slow, { o, d }, -1);
+        const c = cut;
+        // walk the stroke until the edge is across the point
+        const ends = [EDGE_A, EDGE_B].map(() => new THREE.Vector2());
+        let side = 0;
+        for (let t = 0; t <= c.ms; t += 2) {
+            strikePose(c, t, poseB);
+            [EDGE_A, EDGE_B].forEach((e, i) => {
+                v0.copy(e).multiplyScalar(poseB.s).applyQuaternion(poseB.q).add(poseB.p).project(camera);
+                ends[i].set((v0.x * 0.5 + 0.5) * vw, (-v0.y * 0.5 + 0.5) * ch);
+            });
+            const [a, b] = ends;
+            const ex = b.x - a.x;
+            const ey = b.y - a.y;
+            const px = from[0] - a.x;
+            const py = from[1] - a.y;
+            const s = Math.sign(ex * py - ey * px);
+            const u = (px * ex + py * ey) / (ex * ex + ey * ey || 1);
+            if (side && s && s !== side && u > -0.05 && u < 1.05) {
+                return { at: lead + t, angle: (Math.atan2(ey, ex) * 180) / Math.PI };
+            }
+            if (s) side = s;
+        }
+        return { at: lead + c.ms, angle: (Math.atan2(to[1] - from[1], to[0] - from[0]) * 180) / Math.PI };
+    }
+
     function frame(now) {
         requestAnimationFrame(frame);
         if (!visible) return;
@@ -1885,16 +1934,9 @@ export async function initBlade() {
         if (Math.abs(sway) > 0.0008) moving = true;
         else sway = 0;
 
-        let swinging = stepBody(kBody, dt) | stepBody(sBody, dt);
+        const swinging = stepBody(kBody, dt) | stepBody(sBody, dt);
         keepIn(kBody, cur);
         keepIn(sBody, sCur);
-        // the flourish: one clean turn that eases out
-        let spin = 0;
-        if (flourish < 1) {
-            flourish = Math.min(1, flourish + dt / 1.05);
-            spin = -TAU * Math.pow(1 - flourish, 4);
-            swinging = 1;
-        }
         // the tilt towards the pointer only exists on the hero
         const tilting =
             heroWeight > 0.02 && Math.abs(mouse.x - mouse.cx) + Math.abs(mouse.y - mouse.cy) > 0.002;
@@ -1936,7 +1978,7 @@ export async function initBlade() {
         katana.rotation.set(
             cur.rx - mouse.cy * 0.12 * bob + Math.sin(time * 0.7) * 0.05 * bob + kBody.roll,
             cur.ry + mouse.cx * 0.2 * bob,
-            cur.rz + Math.sin(time * 0.5) * 0.015 * bob + kBody.az + spin,
+            cur.rz + Math.sin(time * 0.5) * 0.015 * bob + kBody.az,
         );
         katana.scale.setScalar(sc);
         // where the sword belongs: the scabbard stays there during a cut
@@ -2162,13 +2204,6 @@ export async function initBlade() {
         setHover(false, false);
         dirty = true;
     });
-    // a full flourish, on request (the CV button asks)
-    window.addEventListener("blade:slash", () => {
-        if (cut) return;
-        flourish = 0;
-        kBody.vroll += 7;
-        dirty = true;
-    });
     // What motion.js asks of the sword, and what it is told back (written
     // into the event's detail, since the events are handled on the spot):
     //   wind    the theme is about to switch: leave for the stroke. Answers
@@ -2182,6 +2217,9 @@ export async function initBlade() {
     //   deck    cut the certificate on top of the pile; `clear` is the part
     //           of the screen the pile takes. Answers `at`: ms until the
     //           edge is on the card
+    //   cv      cut up through the point `from` and leave towards `to` (both
+    //           on the screen). Answers `at`, ms until the edge is on
+    //           `from`, and `angle`, the edge's on the screen then (degrees)
     window.addEventListener("blade:cut", (e) => {
         const d = e.detail;
         const now = performance.now();
@@ -2194,6 +2232,9 @@ export async function initBlade() {
             d.enter = cut.run;
         } else if (d.phase === "deck") {
             if (visible) d.at = deckStroke(d.clear, d.slow || 1);
+        } else if (d.phase === "cv") {
+            const plan = visible && cvStroke(d.from, d.to, d.slow || 1);
+            if (plan) Object.assign(d, plan);
         } else if (d.phase === "go" && cut && cut.kind === "theme" && !cut.struckAt) {
             armed = false;
             // still in sight on its way up: it strikes as soon as it is there
