@@ -19,7 +19,7 @@ def q(s): return s.replace(" ", "%20")
 LANG = {
 "es": dict(
  out="Kelvin_He_CV_ES.pdf", title="Kelvin He - Currículum", htmllang="es",
- role="Desarrollo y Gestión de Software", city="Ciudad de Panamá, Condado del Rey, P.H. Kings Park",
+ role="Desarrollo y Gestión de Software", city="Ciudad de Panamá, Condado del Rey",
  profile="Estudiante de cuarto año de Desarrollo y Gestión de Software en la Universidad Tecnológica de Panamá, enfocado en convertirme en desarrollador fullstack. Finalista Nacional en la JIC 2026 con RiskTrail. Habilidad para resolver problemas, trabajar en equipo y adaptarme a nuevas tecnologías, con un fuerte compromiso con el aprendizaje continuo.",
  h_profile="Perfil", h_edu="Educación", h_lang="Idiomas", h_exp="Experiencia en Pasantías", h_proj="Proyectos",
  h_skills="Habilidades", h_certs="Certificados", h_awards="Premios",
@@ -91,7 +91,7 @@ LANG = {
 ),
 "en": dict(
  out="Kelvin_He_CV_EN.pdf", title="Kelvin He - Resume", htmllang="en",
- role="Software Development and Management", city="Panama City, Condado del Rey, P.H. Kings Park",
+ role="Software Development and Management", city="Panama City, Condado del Rey",
  profile="Fourth-year Software Development and Management student at the Technological University of Panama, focused on becoming a fullstack developer. National Finalist at JIC 2026 with RiskTrail. Skilled in problem-solving, teamwork, and adapting to new technologies, with a strong commitment to continuous learning.",
  h_profile="Profile", h_edu="Education", h_lang="Languages", h_exp="Internship Experience", h_proj="Projects",
  h_skills="Skills", h_certs="Certificates", h_awards="Awards",
@@ -179,7 +179,7 @@ def page(L):
     h = []
     h.append(f'<div class="head"><h1>Kelvin He</h1><div class="role">{e(L["role"])}</div><div class="contact">'
              f'<span><i class="fa-solid fa-envelope"></i> {a("mailto:kelvinhe04@gmail.com","kelvinhe04@gmail.com")}</span>'
-             f'<span><i class="fa-solid fa-phone"></i> 69963888</span>'
+             f'<span><i class="fa-solid fa-phone"></i> 69963889</span>'
              f'<span><i class="fa-solid fa-location-dot"></i> {e(L["city"])}</span><br>'
              f'<span><i class="fa-brands fa-github"></i> {a("https://github.com/kelvinhe04","https://github.com/kelvinhe04")}</span>'
              f'<span><i class="fa-brands fa-linkedin"></i> {a("https://www.linkedin.com/in/kelvin-he-wu/","https://www.linkedin.com/in/kelvin-he-wu/")}</span><br>'
