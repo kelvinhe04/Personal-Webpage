@@ -15,6 +15,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 VIEW = {"width": 1280, "height": 800}
@@ -36,6 +37,7 @@ class Clip:
         self.page = page
         self.folder = folder
         self.n = 0
+        self.fade = 0
         self.x = VIEW["width"] * 0.82
         self.y = VIEW["height"] * 0.9
 
@@ -172,7 +174,93 @@ def pollclass(page, clip):
     clip.hold(FRAMES - clip.n)
 
 
-SITES = {"pokemon": pokemon, "intellidocs": intellidocs, "pollclass": pollclass}
+PAGES = "https://kelvinhe04.github.io/"
+
+
+def visit(page, clip, name, wait=14000):
+    """Opens one of the GitHub Pages sites and lets its intro finish."""
+    page.goto(PAGES + name + "/", wait_until="load", timeout=120000)
+    page.wait_for_timeout(wait)
+    # these clips do not end on the first frame by themselves: fade into it
+    clip.fade = 8
+
+
+def scroll_tour(name, stops, hold=5):
+    """A site told by its scroll: rests at each stop (a fraction of the page)."""
+
+    def record(page, clip):
+        visit(page, clip, name)
+        clip.x, clip.y = -60, -60
+        height = page.evaluate("document.documentElement.scrollHeight - innerHeight")
+        travel = (FRAMES - clip.fade - hold * len(stops)) // (len(stops) - 1)
+        at = stops[0] * height
+        page.evaluate(f"window.scrollTo(0, {at})")
+        page.wait_for_timeout(1500)
+        for i, stop in enumerate(stops):
+            to = stop * height
+            if i:
+                for k in range(1, travel + 1):
+                    t = k / travel
+                    page.evaluate(f"window.scrollTo(0, {at + (to - at) * t * t * (3 - 2 * t)})")
+                    page.wait_for_timeout(60)
+                    clip.shot()
+                at = to
+            clip.hold(hold)
+        clip.hold(FRAMES - clip.n)
+
+    return record
+
+
+def hotel(page, clip):
+    visit(page, clip, "hotel-shanghai", 16000)
+    clip.hold(5)
+    # the floors light up as the pointer climbs the tower
+    clip.move(668, 620, 6)
+    clip.move(664, 300, 16)
+    clip.move(664, 420, 8)
+    clip.click(900)
+    for _ in range(18):
+        page.wait_for_timeout(90)
+        clip.shot()
+    clip.move(*clip.centre(page.get_by_text("Mi habitación").first), 8)
+    clip.click(900)
+    for _ in range(FRAMES - clip.n):
+        page.wait_for_timeout(90)
+        clip.shot()
+
+
+def drive(page, clip):
+    visit(page, clip, "chongqing-drive", 16000)
+    clip.hold(8)
+    clip.move(*clip.centre(page.get_by_role("button", name="Arrancar")), 8)
+    clip.click(2500)
+    clip.x, clip.y = -60, -60
+    # (frame, keys held from then on): gas, gentle turns, and backing out of
+    # whatever it runs into
+    plan = [(0, "w"), (12, "wa"), (17, "w"), (28, "sd"), (40, "w"), (46, "wd"), (52, "w"),
+            (60, "sa"), (71, "w"), (75, "wa"), (80, "w")]
+    held = set()
+    for i in range(FRAMES - clip.n):
+        for at, keys in plan:
+            if at == i:
+                for k in held - set(keys):
+                    page.keyboard.up(k)
+                for k in set(keys) - held:
+                    page.keyboard.down(k)
+                held = set(keys)
+        page.wait_for_timeout(50)
+        clip.shot()
+
+
+SITES = {
+    "pokemon": pokemon,
+    "intellidocs": intellidocs,
+    "pollclass": pollclass,
+    "hotel": hotel,
+    "seamaster": scroll_tour("seamaster-300", [0, 0.2, 0.4, 0.6, 0.8]),
+    "moonwatch": scroll_tour("moonwatch-pieza-por-pieza", [0, 0.2, 0.4, 0.6, 0.8]),
+    "chongqing": drive,
+}
 
 
 def main():
@@ -182,11 +270,17 @@ def main():
         browser = p.chromium.launch(
             headless=True, args=["--ignore-gpu-blocklist", "--enable-gpu", "--use-angle=d3d11"]
         )
-        page = browser.new_page(viewport=VIEW)
+        page = browser.new_page(viewport=VIEW, locale="es-PA")
         clip = Clip(page, folder)
         SITES[name](page, clip)
         browser.close()
     print("frames:", clip.n)
+    if clip.fade:
+        # blend the tail into the first frame so the loop has no jump
+        first = Image.open(folder / "f000.png").convert("RGB")
+        for i in range(clip.fade):
+            path = folder / f"f{FRAMES - clip.fade + i:03d}.png"
+            Image.blend(Image.open(path).convert("RGB"), first, (i + 1) / clip.fade).save(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         [
