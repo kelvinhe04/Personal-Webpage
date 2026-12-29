@@ -179,7 +179,7 @@ def page(L):
     h = []
     h.append(f'<div class="head"><h1>Kelvin He</h1><div class="role">{e(L["role"])}</div><div class="contact">'
              f'<span><i class="fa-solid fa-envelope"></i> {a("mailto:kelvinhe04@gmail.com","kelvinhe04@gmail.com")}</span>'
-             f'<span><i class="fa-solid fa-phone"></i> 69963888</span>'
+             f'<span><i class="fa-solid fa-phone"></i> 69963889</span>'
              f'<span><i class="fa-solid fa-location-dot"></i> {e(L["city"])}</span><br>'
              f'<span><i class="fa-brands fa-github"></i> {a("https://github.com/kelvinhe04","https://github.com/kelvinhe04")}</span>'
              f'<span><i class="fa-brands fa-linkedin"></i> {a("https://www.linkedin.com/in/kelvin-he-wu/","https://www.linkedin.com/in/kelvin-he-wu/")}</span><br>'
